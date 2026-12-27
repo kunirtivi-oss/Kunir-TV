@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nama_aplikasi">TV Saya</string>
+    <string name="pilih_channel">Pilih channel</string>
+    <string name="sedang_diputar">Sedang diputar: %1$s</string>
+    <string name="gagal_putar">%1$s gagal diputar. Periksa internet atau coba channel lain.</string>
+    <string name="daftar_rusak">Daftar channel tidak terbaca. Periksa tanda koma dan kutip di channels.json.</string>
+</resources>
