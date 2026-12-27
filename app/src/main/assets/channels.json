@@ -10,5 +10,9 @@
   {
     "nama": "Tears of Steel",
     "alamat": "https://demo.unified-streaming.com/k8s/features/stable/video/tears-of-steel/tears-of-steel.ism/.m3u8"
+  },
+  {
+    "nama": "Metro TV",
+    "alamat": "https://manifest.googlevideo.com/api/manifest/hls_variant/expire/1798409275/ei/2zcxa6jbG6fB4t4Py9a64Q0/ip/103.102.14.31/id/tiIOHgDI3Ow.48/source/yt_live_broadcast/requiressl/yes/xpc/EgVo2aDSNQ%3D%3D/hfr/1/maxh/4320/playlist_duration/30/manifest_duration/30/maudio/1/ss/1/ssa/1/siu/1/bui/AZIlyCiJIAVe0ZSDhjCnr9LGs3dT_l5lFmTfSG_wIBxXt6HCF4wqMmySOv-5ZrhNBVkwtkiK/spc/nfZ8ZqkcWDz4v4Af-n0yvM0XzuwBxRUhtYdfeaR7XuJ0Bpx5G2ncew_8su50/vprv/1/go/1/ns/YjFt5OPHiqFpYWZX_epC2y8b/rqh/5/reg/0/pacing/0/epbp/1/rwd/1/nvgoi/1/ncsapi/1/keepalive/yes/fexp/51565115%2C52227521/dover/11/n/d2C5Z4oAp2o3uDMp/itag/0/playlist_type/DVR/sparams/expire%2Cei%2Cip%2Cid%2Csource%2Crequiressl%2Cxpc%2Chfr%2Cmaxh%2Cplaylist_duration%2Cmanifest_duration%2Cmaudio%2Css%2Cssa%2Csiu%2Cbui%2Cspc%2Cvprv%2Cgo%2Cns%2Crqh%2Creg%2Citag%2Cplaylist_type/sig/AE0s2JYwRQIhAOsSTRI4LHOVnBz7dWG8TjbUYbwRIT0CT7V2NDRA-49iAiBtchlwNixShOngaW42XsC1CKkK0W_JtunksQD8Nzmn-Q%3D%3D/file/index.m3u8"
   }
 ]
