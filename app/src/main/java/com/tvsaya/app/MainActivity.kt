@@ -10,8 +10,10 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import org.json.JSONArray
@@ -33,6 +35,9 @@ class MainActivity : Activity() {
 
     private var pemutar: ExoPlayer? = null
     private var channelAktif: Channel? = null
+    private var percobaan = 0          // sudah berapa kali mencoba ulang
+    private var paksaHls = false       // true = anggap alamatnya siaran HLS
+    private val cobaUlang = Runnable { mulaiMemutar() }
 
     // Dijalankan sekali saat aplikasi dibuka.
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -126,11 +131,64 @@ class MainActivity : Activity() {
     // Dijalankan saat sebuah channel diketuk.
     private fun putar(channel: Channel) {
         channelAktif = channel
+        percobaan = 0
+        paksaHls = false
+        mulaiMemutar()
+    }
+
+    private fun mulaiMemutar() {
+        val channel = channelAktif ?: return
+        layarPemutar.removeCallbacks(cobaUlang)
         keterangan.text = getString(R.string.sedang_diputar, channel.nama)
+
+        val media = MediaItem.Builder().setUri(channel.alamat)
+        if (paksaHls) media.setMimeType(MimeTypes.APPLICATION_M3U8)
         pemutar?.apply {
-            setMediaItem(MediaItem.fromUri(channel.alamat))
+            setMediaItem(media.build())
             prepare()
             play()
+        }
+    }
+
+    // Dijalankan saat video gagal: coba perbaiki dulu, baru tampilkan pesan.
+    private fun tanganiGagal(error: PlaybackException) {
+        val kode = error.errorCode
+
+        // Alamat tidak berakhiran .m3u8, jadi jenisnya salah dikenali. Coba sebagai HLS.
+        val salahJenis = kode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
+            kode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
+        if (salahJenis && !paksaHls) {
+            paksaHls = true
+            mulaiMemutar()
+            return
+        }
+
+        // Gangguan sesaat: tunggu 2 detik lalu coba lagi, paling banyak 3 kali.
+        val gangguanSesaat = kode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+            kode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+            kode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW
+        if (gangguanSesaat && percobaan < 3) {
+            percobaan++
+            keterangan.text = "Tersendat, mencoba lagi ($percobaan/3)..."
+            layarPemutar.postDelayed(cobaUlang, 2000)
+            return
+        }
+
+        val nama = channelAktif?.nama ?: "Channel"
+        keterangan.text = "$nama gagal: ${penjelasan(error)} (kode $kode)"
+    }
+
+    private fun penjelasan(error: PlaybackException): String {
+        val status = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+        return when (error.errorCode) {
+            PlaybackException.ERROR_CODE_IO_CLEARTEXT_NOT_PERMITTED -> "alamatnya http, bukan https"
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "server menolak, status $status"
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "server tidak bisa dihubungi"
+            in 3000..3999 -> "format siaran tidak dikenali"
+            in 4000..4999 -> "HP tidak mendukung format videonya"
+            in 6000..6999 -> "siaran dilindungi DRM"
+            else -> "penyebab lain"
         }
     }
 
@@ -140,7 +198,7 @@ class MainActivity : Activity() {
         val baru = ExoPlayer.Builder(this).build()
         baru.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                keterangan.text = getString(R.string.gagal_putar, channelAktif?.nama ?: "Channel")
+                tanganiGagal(error)
             }
         })
         pemutar = baru
@@ -151,6 +209,7 @@ class MainActivity : Activity() {
     // Aplikasi ditinggalkan: matikan pemutar supaya hemat baterai dan kuota.
     override fun onStop() {
         super.onStop()
+        layarPemutar.removeCallbacks(cobaUlang)
         layarPemutar.player = null
         pemutar?.release()
         pemutar = null
