@@ -7,12 +7,16 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.View
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.ArrayAdapter
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
@@ -40,6 +44,11 @@ class MainActivity : Activity() {
     private lateinit var layarYoutube: WebView
     private lateinit var keterangan: TextView
     private lateinit var daftar: ListView
+    private lateinit var cari: EditText
+    private lateinit var panel: View
+
+    private var semuaChannel = listOf<Channel>()
+    private var favorit = setOf<String>()      // nama-nama channel favorit
 
     private var pemutar: ExoPlayer? = null
     private var channelAktif: Channel? = null
@@ -58,6 +67,12 @@ class MainActivity : Activity() {
         layarPemutar = findViewById(R.id.pemutar)
         keterangan = findViewById(R.id.keterangan)
         daftar = findViewById(R.id.daftar)
+        cari = findViewById(R.id.cari)
+        panel = findViewById(R.id.panel)
+        daftar.emptyView = findViewById(R.id.kosong)
+
+        favorit = catatan().getStringSet("favorit", null)?.toSet() ?: emptySet()
+        siapkanPencarian()
 
         siapkanYoutube()
         tampilkanDaftarTersimpan()
@@ -124,8 +139,52 @@ class MainActivity : Activity() {
     }
 
     private fun tampilkan(channels: List<Channel>) {
-        daftar.adapter = ArrayAdapter(this, R.layout.baris_channel, channels.map { it.nama })
-        daftar.setOnItemClickListener { _, _, posisi, _ -> putar(channels[posisi]) }
+        semuaChannel = channels
+        perbaruiDaftar()
+    }
+
+    // Menyaring sesuai kotak pencarian, lalu menaruh favorit di atas.
+    private fun perbaruiDaftar() {
+        val kata = cari.text.toString().trim()
+        val terlihat = semuaChannel
+            .filter { it.nama.contains(kata, ignoreCase = true) }
+            .sortedByDescending { it.nama in favorit }
+
+        val tulisan = terlihat.map { if (it.nama in favorit) "★ ${it.nama}" else it.nama }
+        daftar.adapter = ArrayAdapter(this, R.layout.baris_channel, tulisan)
+
+        // Ketuk = putar. Tekan lama = tambah atau hapus favorit.
+        daftar.setOnItemClickListener { _, _, posisi, _ ->
+            tutupKeyboard()
+            putar(terlihat[posisi])
+        }
+        daftar.setOnItemLongClickListener { _, _, posisi, _ ->
+            ubahFavorit(terlihat[posisi].nama)
+            true
+        }
+    }
+
+    private fun siapkanPencarian() {
+        cari.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) = perbaruiDaftar()
+        })
+    }
+
+    private fun tutupKeyboard() {
+        val keyboard = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+        keyboard.hideSoftInputFromWindow(cari.windowToken, 0)
+        cari.clearFocus()
+    }
+
+    // Catatan kecil di HP yang tidak hilang saat aplikasi ditutup.
+    private fun catatan() = getSharedPreferences("catatan", MODE_PRIVATE)
+
+    private fun ubahFavorit(nama: String) {
+        favorit = if (nama in favorit) favorit - nama else favorit + nama
+        catatan().edit().putStringSet("favorit", favorit).apply()
+        perbaruiDaftar()
     }
 
     // Mengubah teks JSON menjadi daftar channel.
@@ -317,6 +376,6 @@ class MainActivity : Activity() {
         layarYoutube.layoutParams =
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, tinggi)
         keterangan.visibility = if (miring) View.GONE else View.VISIBLE
-        daftar.visibility = if (miring) View.GONE else View.VISIBLE
+        panel.visibility = if (miring) View.GONE else View.VISIBLE
     }
 }
