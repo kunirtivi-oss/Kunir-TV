@@ -5,4 +5,7 @@
     <string name="sedang_diputar">Sedang diputar: %1$s</string>
     <string name="gagal_putar">%1$s gagal diputar. Periksa internet atau coba channel lain.</string>
     <string name="daftar_rusak">Daftar channel tidak terbaca. Periksa tanda koma dan kutip di channels.json.</string>
+    <string name="alamat_daftar">https://raw.githubusercontent.com/kunirtivi-oss/Kunir-TV/refs/heads/main/app/src/main/assets/channels.json</string>
+    <string name="daftar_terbaru">Daftar channel sudah terbaru</string>
+    <string name="gagal_ambil">Gagal mengambil daftar terbaru. Memakai daftar tersimpan.</string>
 </resources>
