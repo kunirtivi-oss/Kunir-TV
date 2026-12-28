@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Penanda channel yang sedang disorot remote. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#35524A" />
+    <stroke android:width="3dp" android:color="@color/aksen" />
+    <corners android:radius="8dp" />
+</shape>

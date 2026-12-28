@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tata letak Android TV: daftar channel di kiri, pemutar di kanan. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/akar"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/latar"
+    android:orientation="horizontal">
+
+    <!-- Panel ini disembunyikan saat layar penuh. -->
+    <LinearLayout
+        android:id="@+id/panel"
+        android:layout_width="360dp"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/keterangan"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="16dp"
+            android:text="@string/pilih_channel"
+            android:textColor="@color/aksen"
+            android:textSize="16sp" />
+
+        <EditText
+            android:id="@+id/cari"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_marginEnd="12dp"
+            android:hint="Cari channel"
+            android:imeOptions="actionDone"
+            android:inputType="text"
+            android:minHeight="48dp"
+            android:textColor="@color/teks"
+            android:textColorHint="#A8B8B2" />
+
+        <!-- Tombol kategori, bisa digeser ke samping. Isinya dibuat oleh MainActivity. -->
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/kategori"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="8dp"
+                android:paddingBottom="8dp" />
+        </HorizontalScrollView>
+
+        <ListView
+            android:id="@+id/daftar"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:listSelector="@drawable/latar_sorot" />
+
+        <!-- Muncul hanya kalau daftar kosong. -->
+        <TextView
+            android:id="@+id/kosong"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="16dp"
+            android:text="Channel tidak ditemukan"
+            android:textColor="@color/teks"
+            android:textSize="16sp"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <androidx.media3.ui.PlayerView
+            android:id="@+id/pemutar"
+            android:layout_width="match_parent"
+            android:layout_height="300dp"
+            android:background="@android:color/black" />
+    </LinearLayout>
+</LinearLayout>

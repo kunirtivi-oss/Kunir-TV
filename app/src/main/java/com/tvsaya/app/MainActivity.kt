@@ -5,6 +5,8 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -12,6 +14,8 @@ import android.net.Uri
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.KeyEvent
+import android.view.OrientationEventListener
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -25,6 +29,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -65,10 +70,17 @@ class MainActivity : Activity() {
     private lateinit var daftar: ListView
     private lateinit var cari: EditText
     private lateinit var panel: View
+    private lateinit var akar: View
     private lateinit var barisKategori: LinearLayout
     private lateinit var kosong: TextView
 
+    private var tv = false             // true = Android TV, dikendalikan remote
+    private var penuh = false          // true = video sedang memenuhi layar
+    private var penuhDiTv = false
+    private var pemantauPosisi: OrientationEventListener? = null
+
     private var semuaChannel = listOf<Channel>()
+    private var channelTerlihat = listOf<Channel>()   // hasil saringan yang tampil di daftar
     private var kategoriDipilih = SEMUA
     private var favorit = setOf<String>()      // nama-nama channel favorit
 
@@ -81,7 +93,8 @@ class MainActivity : Activity() {
     // Dijalankan sekali saat aplikasi dibuka.
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.layar_utama)
+        tv = apakahTv()
+        setContentView(if (tv) R.layout.layar_tv else R.layout.layar_utama)
 
         // Layar HP tidak mati sendiri selama aplikasi terbuka.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -91,6 +104,9 @@ class MainActivity : Activity() {
         daftar = findViewById(R.id.daftar)
         cari = findViewById(R.id.cari)
         panel = findViewById(R.id.panel)
+        akar = findViewById(R.id.akar)
+        findViewById<View?>(R.id.tombol_penuh)?.setOnClickListener { masukLayarPenuh() }
+        if (tv) layarPemutar.useController = false
         barisKategori = findViewById(R.id.kategori)
         kosong = findViewById(R.id.kosong)
         daftar.emptyView = kosong
@@ -104,7 +120,8 @@ class MainActivity : Activity() {
         ambilDaftarTerbaru()
         ambilLogoTerbaru()
         cekVersiBaru()
-        aturUkuran(resources.configuration)
+        aturLayar()
+        if (tv) daftar.requestFocus()
     }
 
     // ---------- Layar pembuka ----------
@@ -261,7 +278,7 @@ class MainActivity : Activity() {
     }
 
     // Membuat tombol dari semua kategori yang tertulis di channels.json.
-    private fun tampilkanKategori() {
+    private fun tampilkanKategori(sorotPilihan: Boolean = false) {
         val dariDaftar = semuaChannel.map { it.kategori }.filter { it.isNotEmpty() }.distinct()
         val semuaKategori = listOf(SEMUA, FAVORIT) + dariDaftar
         if (kategoriDipilih !in semuaKategori) kategoriDipilih = SEMUA
@@ -275,10 +292,11 @@ class MainActivity : Activity() {
             tombol.setTextColor(getColor(if (dipilih) R.color.latar else R.color.teks))
             tombol.setOnClickListener {
                 kategoriDipilih = nama
-                tampilkanKategori()
+                tampilkanKategori(sorotPilihan = tv)
                 perbaruiDaftar()
             }
             barisKategori.addView(tombol)
+            if (dipilih && sorotPilihan) tombol.requestFocus()
         }
     }
 
@@ -295,6 +313,7 @@ class MainActivity : Activity() {
             .filter { cocokKategori(it) && it.nama.contains(kata, ignoreCase = true) }
             .sortedByDescending { it.nama in favorit }
 
+        channelTerlihat = terlihat
         daftar.adapter = BarisChannel(terlihat)
         kosong.text = if (kategoriDipilih == FAVORIT && kata.isEmpty()) {
             "Belum ada favorit. Tekan lama sebuah channel untuk menambahkannya."
@@ -306,6 +325,7 @@ class MainActivity : Activity() {
         daftar.setOnItemClickListener { _, _, posisi, _ ->
             tutupKeyboard()
             putar(terlihat[posisi])
+            if (tv) masukLayarPenuh()
         }
         daftar.setOnItemLongClickListener { _, _, posisi, _ ->
             ubahFavorit(terlihat[posisi].nama)
@@ -429,6 +449,8 @@ class MainActivity : Activity() {
                 return true
             }
         }
+        // Di TV, tombol remote diurus oleh dispatchKeyEvent, bukan oleh halaman YouTube.
+        if (tv) layarYoutube.isFocusable = false
         layarYoutube.visibility = View.GONE
         (layarPemutar.parent as LinearLayout).addView(layarYoutube, 1)
     }
@@ -484,13 +506,13 @@ class MainActivity : Activity() {
             kode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW
         if (gangguanSesaat && percobaan < 3) {
             percobaan++
-            keterangan.text = "Tersendat, mencoba lagi ($percobaan/3)..."
+            beriPesan("Tersendat, mencoba lagi ($percobaan/3)...")
             layarPemutar.postDelayed(cobaUlang, 2000)
             return
         }
 
         val nama = channelAktif?.nama ?: "Channel"
-        keterangan.text = "$nama gagal: ${penjelasan(error)} (kode $kode)"
+        beriPesan("$nama gagal: ${penjelasan(error)} (kode $kode)")
     }
 
     private fun penjelasan(error: PlaybackException): String {
@@ -532,28 +554,144 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        pemantauPosisi?.disable()
         layarYoutube.destroy()
         super.onDestroy()
     }
 
+    // ---------- Layar penuh ----------
+
     // HP dimiringkan: video memenuhi layar. HP ditegakkan: daftar muncul lagi.
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        aturUkuran(newConfig)
+        aturLayar()
     }
 
-    private fun aturUkuran(config: Configuration) {
-        val miring = config.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val tinggi = if (miring) {
-            LinearLayout.LayoutParams.MATCH_PARENT
-        } else {
-            (230 * resources.displayMetrics.density).toInt()
+    private fun aturLayar() {
+        val miring = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        penuh = if (tv) penuhDiTv else miring
+
+        val dp = resources.displayMetrics.density
+        val tinggi = when {
+            penuh -> LinearLayout.LayoutParams.MATCH_PARENT
+            tv -> (300 * dp).toInt()
+            else -> (230 * dp).toInt()
         }
         layarPemutar.layoutParams =
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, tinggi)
         layarYoutube.layoutParams =
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, tinggi)
-        keterangan.visibility = if (miring) View.GONE else View.VISIBLE
-        panel.visibility = if (miring) View.GONE else View.VISIBLE
+        panel.visibility = if (penuh) View.GONE else View.VISIBLE
+
+        // Tepi layar TV sering terpotong, jadi daftar diberi jarak dari pinggir.
+        val jarak = if (tv && !penuh) (28 * dp).toInt() else 0
+        akar.setPadding(jarak, jarak, jarak, jarak)
+        aturBilahSistem()
+    }
+
+    // Menyembunyikan jam, baterai, dan tombol navigasi selama layar penuh.
+    @Suppress("DEPRECATION")
+    private fun aturBilahSistem() {
+        window.decorView.systemUiVisibility = if (penuh) {
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        } else {
+            View.SYSTEM_UI_FLAG_VISIBLE
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) aturBilahSistem()
+    }
+
+    private fun masukLayarPenuh() {
+        if (tv) {
+            penuhDiTv = true
+            aturLayar()
+        } else {
+            tutupKeyboard()
+            pemantauPosisi?.disable()
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+    }
+
+    private fun keluarLayarPenuh() {
+        if (tv) {
+            penuhDiTv = false
+            aturLayar()
+            daftar.requestFocus()
+            val posisi = channelTerlihat.indexOf(channelAktif)
+            if (posisi >= 0) daftar.setSelection(posisi)
+        } else {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            tungguHpTegak()
+        }
+    }
+
+    // Setelah HP benar-benar dipegang tegak, putar otomatis diaktifkan lagi.
+    private fun tungguHpTegak() {
+        pemantauPosisi?.disable()
+        val pemantau = object : OrientationEventListener(this) {
+            override fun onOrientationChanged(derajat: Int) {
+                if (derajat in 0..20 || derajat in 340..359) {
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    disable()
+                }
+            }
+        }
+        pemantauPosisi = pemantau
+        pemantau.enable()
+    }
+
+    // Tombol Kembali: keluar dari layar penuh dulu, baru keluar dari aplikasi.
+    @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (penuh) keluarLayarPenuh() else super.onBackPressed()
+    }
+
+    private fun beriPesan(pesan: String) {
+        keterangan.text = pesan
+        // Saat layar penuh, tulisan keterangan tidak terlihat.
+        if (penuh) Toast.makeText(this, pesan, Toast.LENGTH_LONG).show()
+    }
+
+    // ---------- Android TV ----------
+
+    private fun apakahTv() =
+        packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
+            !packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+
+    // Tombol remote saat menonton layar penuh:
+    // atas/bawah = ganti channel, OK = kembali ke daftar.
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (!tv || !penuh) return super.dispatchKeyEvent(event)
+        val baruDitekan = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> if (baruDitekan) pindahChannel(-1)
+            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> if (baruDitekan) pindahChannel(1)
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER ->
+                if (event.action == KeyEvent.ACTION_UP) keluarLayarPenuh()
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> if (baruDitekan) {
+                pemutar?.let { if (it.isPlaying) it.pause() else it.play() }
+            }
+            else -> return super.dispatchKeyEvent(event)
+        }
+        return true
+    }
+
+    private fun pindahChannel(langkah: Int) {
+        if (channelTerlihat.isEmpty()) return
+        val sekarang = channelTerlihat.indexOf(channelAktif)
+        val tujuan = if (sekarang < 0) 0 else (sekarang + langkah).mod(channelTerlihat.size)
+        val channel = channelTerlihat[tujuan]
+        putar(channel)
+        // Pemutar YouTube tidak boleh ditutupi tulisan apa pun.
+        if (channel.youtube.isEmpty()) Toast.makeText(this, channel.nama, Toast.LENGTH_SHORT).show()
     }
 }
