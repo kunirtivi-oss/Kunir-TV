@@ -1,10 +1,17 @@
 package com.tvsaya.app
 
+import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Color
 import android.os.Bundle
 import android.view.View
 import android.view.WindowManager
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.ArrayAdapter
 import android.widget.LinearLayout
 import android.widget.ListView
@@ -24,12 +31,13 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
 
-// Satu channel terdiri dari nama dan alamat stream.
-data class Channel(val nama: String, val alamat: String)
+// Satu channel punya nama, lalu salah satu: alamat stream atau siaran YouTube.
+data class Channel(val nama: String, val alamat: String, val youtube: String)
 
 class MainActivity : Activity() {
 
     private lateinit var layarPemutar: PlayerView
+    private lateinit var layarYoutube: WebView
     private lateinit var keterangan: TextView
     private lateinit var daftar: ListView
 
@@ -51,6 +59,7 @@ class MainActivity : Activity() {
         keterangan = findViewById(R.id.keterangan)
         daftar = findViewById(R.id.daftar)
 
+        siapkanYoutube()
         tampilkanDaftarTersimpan()
         ambilDaftarTerbaru()
         aturUkuran(resources.configuration)
@@ -124,7 +133,10 @@ class MainActivity : Activity() {
         val data = JSONArray(teks)
         return List(data.length()) { i ->
             val isi = data.getJSONObject(i)
-            Channel(isi.getString("nama"), isi.getString("alamat"))
+            val youtube = isi.optString("youtube")
+            // "alamat" wajib ada, kecuali untuk channel YouTube.
+            val alamat = if (youtube.isEmpty()) isi.getString("alamat") else ""
+            Channel(isi.getString("nama"), alamat, youtube)
         }
     }
 
@@ -141,6 +153,17 @@ class MainActivity : Activity() {
         layarPemutar.removeCallbacks(cobaUlang)
         keterangan.text = getString(R.string.sedang_diputar, channel.nama)
 
+        if (channel.youtube.isNotEmpty()) {
+            pemutar?.stop()
+            layarPemutar.visibility = View.GONE
+            layarYoutube.visibility = View.VISIBLE
+            putarYoutube(channel.youtube)
+            return
+        }
+        kosongkanYoutube()
+        layarYoutube.visibility = View.GONE
+        layarPemutar.visibility = View.VISIBLE
+
         val media = MediaItem.Builder().setUri(channel.alamat)
         if (paksaHls) media.setMimeType(MimeTypes.APPLICATION_M3U8)
         pemutar?.apply {
@@ -148,6 +171,61 @@ class MainActivity : Activity() {
             prepare()
             play()
         }
+    }
+
+    // Menyiapkan tempat untuk pemutar resmi YouTube, tepat di bawah pemutar biasa.
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun siapkanYoutube() {
+        layarYoutube = WebView(this)
+        layarYoutube.setBackgroundColor(Color.BLACK)
+        layarYoutube.settings.javaScriptEnabled = true
+        layarYoutube.settings.mediaPlaybackRequiresUserGesture = false
+        layarYoutube.webViewClient = object : WebViewClient() {
+            // Tautan seperti "Tonton di YouTube" dibuka di aplikasi YouTube atau browser.
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (!request.isForMainFrame) return false
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, request.url))
+                } catch (e: ActivityNotFoundException) {
+                    keterangan.text = "Tidak ada aplikasi untuk membuka tautan ini"
+                }
+                return true
+            }
+        }
+        layarYoutube.visibility = View.GONE
+        (layarPemutar.parent as LinearLayout).addView(layarYoutube, 1)
+    }
+
+    private fun putarYoutube(isi: String) {
+        // Boleh berupa ID saja atau tautan lengkap. Yang diambil hanya ID-nya.
+        val dariTautan = Regex("(?:[?&]v=|youtu\\.be/|/live/|/embed/|/channel/)([A-Za-z0-9_-]+)").find(isi)
+        val id = dariTautan?.groupValues?.get(1) ?: isi.trim()
+        if (!Regex("[A-Za-z0-9_-]+").matches(id)) {
+            kosongkanYoutube()
+            keterangan.text = "ID YouTube salah tulis. Periksa channels.json."
+            return
+        }
+
+        // ID berawalan UC (24 huruf) = channel: putar siaran langsungnya. Selain itu = satu video.
+        val sumber = if (id.startsWith("UC") && id.length == 24) {
+            "https://www.youtube.com/embed/live_stream?channel=$id&autoplay=1"
+        } else {
+            "https://www.youtube.com/embed/$id?autoplay=1"
+        }
+        val halaman = """
+            <html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+            <body style="margin:0;background:#000">
+            <iframe src="$sumber&playsinline=1&fs=0" style="border:0;width:100vw;height:100vh"
+                referrerpolicy="strict-origin-when-cross-origin"
+                allow="autoplay; encrypted-media"></iframe>
+            </body></html>
+        """.trimIndent()
+        // YouTube mewajibkan aplikasi memperkenalkan diri lewat alamat ini.
+        layarYoutube.loadDataWithBaseURL("https://$packageName", halaman, "text/html", "utf-8", null)
+    }
+
+    private fun kosongkanYoutube() {
+        layarYoutube.loadUrl("about:blank")
     }
 
     // Dijalankan saat video gagal: coba perbaiki dulu, baru tampilkan pesan.
@@ -210,9 +288,15 @@ class MainActivity : Activity() {
     override fun onStop() {
         super.onStop()
         layarPemutar.removeCallbacks(cobaUlang)
+        kosongkanYoutube()
         layarPemutar.player = null
         pemutar?.release()
         pemutar = null
+    }
+
+    override fun onDestroy() {
+        layarYoutube.destroy()
+        super.onDestroy()
     }
 
     // HP dimiringkan: video memenuhi layar. HP ditegakkan: daftar muncul lagi.
@@ -229,6 +313,8 @@ class MainActivity : Activity() {
             (230 * resources.displayMetrics.density).toInt()
         }
         layarPemutar.layoutParams =
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, tinggi)
+        layarYoutube.layoutParams =
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, tinggi)
         keterangan.visibility = if (miring) View.GONE else View.VISIBLE
         daftar.visibility = if (miring) View.GONE else View.VISIBLE
