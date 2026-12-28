@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Layar pembuka: logo di tengah, muncul sebentar saat aplikasi dibuka. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/latar_logo_aplikasi"
+    android:clickable="true"
+    android:focusable="true">
+
+    <ImageView
+        android:id="@+id/logo_pembuka"
+        android:layout_width="260dp"
+        android:layout_height="260dp"
+        android:layout_gravity="center"
+        android:contentDescription="@string/nama_aplikasi"
+        android:scaleType="fitCenter"
+        android:src="@drawable/logo_aplikasi" />
+</FrameLayout>

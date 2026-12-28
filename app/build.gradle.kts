@@ -1,29 +1,58 @@
+import groovy.json.JsonSlurper
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+
+// Nomor versi dibaca dari versi.json di halaman depan repositori.
+val isiVersi = JsonSlurper().parse(rootProject.file("versi.json")) as Map<*, *>
+val nomorVersi = isiVersi["versi"].toString()
+require(Regex("\\d+\\.\\d{1,2}\\.\\d{1,2}").matches(nomorVersi)) {
+    "Nomor di versi.json harus berbentuk angka.angka.angka, misalnya 1.2.0"
+}
+val (besar, sedang, kecil) = nomorVersi.split(".").map { it.toInt() }
 
 android {
     namespace = "com.tvsaya.app"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.tvsaya.app"
+        // Identitas aplikasi. Jangan diubah lagi setelah dibagikan ke pengguna.
+        applicationId = "com.kunirtivi.app"
         minSdk = 24        // paling rendah Android 7
         targetSdk = 34
-        versionCode = 1    // naikkan setiap merilis versi baru
-        versionName = "1.0"
+        versionCode = besar * 10000 + sedang * 100 + kecil
+        versionName = nomorVersi
+
+        // Alamat repositori, diisi otomatis oleh GitHub saat merakit.
+        resValue(
+            "string", "repositori",
+            System.getenv("GITHUB_REPOSITORY") ?: "kunirtivi-oss/Kunir-TV"
+        )
     }
 
-    // Tanda tangan khusus latihan, supaya APK baru bisa menimpa yang lama.
-    // Jangan dipakai untuk aplikasi yang dirilis ke publik.
-    signingConfigs {
-        getByName("debug") {
-            storeFile = file("latihan.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+    // Tanda tangan rilis. Kuncinya disimpan di GitHub Secrets, bukan di repositori.
+    val fileKunci = System.getenv("KUNCI_FILE")
+    val sandiKunci = System.getenv("KUNCI_SANDI")
+    if (fileKunci != null) {
+        signingConfigs {
+            create("rilis") {
+                storeFile = file(fileKunci)
+                storePassword = sandiKunci
+                keyAlias = "kunirtv"
+                keyPassword = sandiKunci
+            }
         }
+        buildTypes {
+            getByName("release") {
+                signingConfig = signingConfigs.getByName("rilis")
+            }
+        }
+    }
+
+    lint {
+        checkReleaseBuilds = false
     }
 
     compileOptions {

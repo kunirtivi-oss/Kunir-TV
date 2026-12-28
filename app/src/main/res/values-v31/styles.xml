@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sama dengan values/styles.xml, ditambah warna pembuka untuk Android 12 ke atas. -->
+<resources>
+    <style name="TemaAplikasi" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/latar</item>
+        <item name="android:statusBarColor">@color/latar</item>
+        <item name="android:navigationBarColor">@color/latar</item>
+        <item name="android:colorAccent">@color/aksen</item>
+        <item name="android:windowSplashScreenBackground">@color/latar_logo_aplikasi</item>
+    </style>
+</resources>

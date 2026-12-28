@@ -6,7 +6,7 @@
 
     <application
         android:allowBackup="false"
-        android:icon="@drawable/ikon"
+        android:icon="@mipmap/ikon"
         android:label="@string/nama_aplikasi"
         android:theme="@style/TemaAplikasi">
 

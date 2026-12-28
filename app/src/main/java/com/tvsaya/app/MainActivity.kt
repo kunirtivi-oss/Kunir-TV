@@ -2,10 +2,13 @@ package com.tvsaya.app
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
@@ -33,6 +36,7 @@ import coil.dispose
 import coil.load
 import org.json.JSONArray
 import org.json.JSONException
+import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -94,11 +98,101 @@ class MainActivity : Activity() {
         favorit = catatan().getStringSet("favorit", null)?.toSet() ?: emptySet()
         siapkanPencarian()
 
+        tampilkanPembuka()
         siapkanYoutube()
         tampilkanDaftarTersimpan()
         ambilDaftarTerbaru()
+        ambilLogoTerbaru()
+        cekVersiBaru()
         aturUkuran(resources.configuration)
     }
+
+    // ---------- Layar pembuka ----------
+
+    private fun fileLogo() = File(filesDir, "logo-aplikasi.png")
+
+    // Menutupi layar dengan logo selama 1,5 detik, lalu memudar.
+    private fun tampilkanPembuka() {
+        val pembuka = layoutInflater.inflate(R.layout.layar_pembuka, null)
+        // Pakai logo terbaru dari internet kalau sudah pernah diunduh.
+        BitmapFactory.decodeFile(fileLogo().path)?.let {
+            pembuka.findViewById<ImageView>(R.id.logo_pembuka).setImageBitmap(it)
+        }
+        addContentView(
+            pembuka,
+            ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        pembuka.postDelayed({
+            pembuka.animate().alpha(0f).setDuration(300).withEndAction {
+                (pembuka.parent as? ViewGroup)?.removeView(pembuka)
+            }
+        }, 1500)
+    }
+
+    // Mengunduh logo/logo-aplikasi.png dari repositori untuk dipakai saat aplikasi dibuka berikutnya.
+    private fun ambilLogoTerbaru() {
+        val alamat = "https://raw.githubusercontent.com/${getString(R.string.repositori)}/main/logo/logo-aplikasi.png"
+        thread {
+            try {
+                val data = unduhData(alamat)
+                // Simpan hanya kalau benar-benar gambar.
+                if (BitmapFactory.decodeByteArray(data, 0, data.size) != null) fileLogo().writeBytes(data)
+            } catch (e: IOException) {
+                // Tidak apa-apa: tetap pakai logo yang ada.
+            }
+        }
+    }
+
+    // ---------- Pemberitahuan versi baru ----------
+
+    private fun cekVersiBaru() {
+        val rilis = "https://github.com/${getString(R.string.repositori)}/releases/latest/download"
+        thread {
+            try {
+                val data = JSONObject(unduh("$rilis/versi.json"))
+                val versiBaru = data.getString("versi")
+                val versiSekarang = packageManager.getPackageInfo(packageName, 0).versionName ?: return@thread
+                if (lebihBaru(versiBaru, versiSekarang)) {
+                    runOnUiThread { tawarkanVersiBaru(versiBaru, data.optString("catatan"), "$rilis/kunir-tv.apk") }
+                }
+            } catch (e: IOException) {
+                // Tidak ada internet atau belum ada rilis: coba lagi saat aplikasi dibuka berikutnya.
+            } catch (e: JSONException) {
+                // versi.json salah tulis: abaikan.
+            }
+        }
+    }
+
+    // Membandingkan angka demi angka, supaya 1.10.0 dianggap lebih baru dari 1.9.0.
+    private fun lebihBaru(baru: String, sekarang: String): Boolean {
+        val a = baru.split(".").map { it.toIntOrNull() ?: 0 }
+        val b = sekarang.split(".").map { it.toIntOrNull() ?: 0 }
+        for (i in 0 until maxOf(a.size, b.size)) {
+            val selisih = a.getOrElse(i) { 0 } - b.getOrElse(i) { 0 }
+            if (selisih != 0) return selisih > 0
+        }
+        return false
+    }
+
+    private fun tawarkanVersiBaru(versi: String, catatan: String, alamatApk: String) {
+        if (isFinishing || isDestroyed) return
+        AlertDialog.Builder(this)
+            .setTitle("Versi $versi tersedia")
+            .setMessage(catatan)
+            .setPositiveButton("Unduh") { _, _ -> bukaTautan(Uri.parse(alamatApk)) }
+            .setNegativeButton("Nanti", null)
+            .show()
+    }
+
+    private fun bukaTautan(alamat: Uri) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, alamat))
+        } catch (e: ActivityNotFoundException) {
+            keterangan.text = "Tidak ada aplikasi untuk membuka tautan ini"
+        }
+    }
+
+    // ---------- Daftar channel ----------
 
     // Salinan daftar terakhir dari internet, disimpan di HP.
     private fun fileSimpanan() = File(filesDir, "channels.json")
@@ -147,12 +241,14 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun unduh(alamat: String): String {
+    private fun unduh(alamat: String) = String(unduhData(alamat), Charsets.UTF_8)
+
+    private fun unduhData(alamat: String): ByteArray {
         val koneksi = URL(alamat).openConnection() as HttpURLConnection
         koneksi.connectTimeout = 10_000
         koneksi.readTimeout = 10_000
         try {
-            return koneksi.inputStream.bufferedReader().use { it.readText() }
+            return koneksi.inputStream.use { it.readBytes() }
         } finally {
             koneksi.disconnect()
         }
@@ -329,11 +425,7 @@ class MainActivity : Activity() {
             // Tautan seperti "Tonton di YouTube" dibuka di aplikasi YouTube atau browser.
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (!request.isForMainFrame) return false
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW, request.url))
-                } catch (e: ActivityNotFoundException) {
-                    keterangan.text = "Tidak ada aplikasi untuk membuka tautan ini"
-                }
+                bukaTautan(request.url)
                 return true
             }
         }
