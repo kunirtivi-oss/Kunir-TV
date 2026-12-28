@@ -223,7 +223,7 @@ class MainActivity : Activity() {
             } else {
                 assets.open("channels.json").bufferedReader().use { it.readText() }
             }
-            tampilkan(bacaChannel(teks))
+            tampilkan(bacaChannel(teks) + playlistTersimpan())
         } catch (e: JSONException) {
             keterangan.setText(R.string.daftar_rusak)
         }
@@ -235,8 +235,9 @@ class MainActivity : Activity() {
         val alamat = getString(R.string.alamat_daftar)
         thread {
             try {
+                ambilPlaylistTerbaru()
                 val teks = unduh(alamat)
-                val channels = bacaChannel(teks)
+                val channels = bacaChannel(teks) + playlistTersimpan()
                 fileSimpanan().writeText(teks)
                 runOnUiThread {
                     tampilkan(channels)
@@ -251,6 +252,69 @@ class MainActivity : Activity() {
             }
         }
     }
+
+    // ---------- Playlist M3U (tambahan, boleh tidak ada) ----------
+
+    private fun filePlaylist() = File(filesDir, "playlist.m3u")
+
+    private fun playlistTersimpan(): List<Channel> {
+        val file = filePlaylist()
+        return if (file.exists()) bacaM3u(file.readText()) else emptyList()
+    }
+
+    // Mengambil playlist.m3u dari halaman depan repositori.
+    private fun ambilPlaylistTerbaru() {
+        try {
+            val teks = unduh("https://raw.githubusercontent.com/${getString(R.string.repositori)}/main/playlist.m3u")
+            if (teks.contains("#EXTM3U")) filePlaylist().writeText(teks)
+        } catch (e: IOException) {
+            // Belum ada playlist.m3u atau internet bermasalah: pakai yang tersimpan.
+        }
+    }
+
+    // Mengubah teks M3U menjadi daftar channel.
+    private fun bacaM3u(teks: String): List<Channel> {
+        val hasil = mutableListOf<Channel>()
+        var nama = ""
+        var logo = ""
+        var kategori = ""
+        var terkunci = false
+
+        for (barisAsli in teks.lines()) {
+            val baris = barisAsli.trim()
+            when {
+                baris.startsWith("#EXTINF") -> {
+                    // Nama channel ada setelah koma, sesudah tanda kutip terakhir.
+                    nama = baris.substring(baris.lastIndexOf('"') + 1).substringAfter(',', "").trim()
+                    logo = isiAtribut(baris, "tvg-logo")
+                    kategori = isiAtribut(baris, "group-title")
+                }
+                // Siaran berkunci DRM tidak didukung, jadi dilewati.
+                baris.startsWith("#KODIPROP") && baris.contains("license") -> terkunci = true
+                baris.isEmpty() || baris.startsWith("#") -> Unit
+                else -> {
+                    if (!terkunci && nama.isNotEmpty() && baris.startsWith("http")) {
+                        val youtube = baris.contains("youtube.com/") || baris.contains("youtu.be/")
+                        hasil += Channel(
+                            nama = nama,
+                            alamat = if (youtube) "" else baris,
+                            youtube = if (youtube) baris else "",
+                            logo = logo,
+                            kategori = kategori
+                        )
+                    }
+                    nama = ""
+                    logo = ""
+                    kategori = ""
+                    terkunci = false
+                }
+            }
+        }
+        return hasil
+    }
+
+    private fun isiAtribut(baris: String, atribut: String) =
+        Regex("$atribut=\"([^\"]*)\"").find(baris)?.groupValues?.get(1)?.trim() ?: ""
 
     private fun beriTahu(pesan: Int) {
         runOnUiThread {
