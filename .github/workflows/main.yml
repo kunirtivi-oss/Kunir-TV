@@ -1,18 +1,42 @@
+# Resep perakitan dan perilisan APK.
+# - Setiap kode berubah: APK dirakit (bisa diunduh di tab Actions untuk dicoba).
+# - Nomor di versi.json naik: APK juga diterbitkan di menu Releases.
+# - Mengubah channel atau logo tidak merakit apa pun.
 name: Rakit APK
 
 on:
   push:
+    branches: [main]
+    paths-ignore:
+      - "app/src/main/assets/channels.json"
+      - "logo/**"
+      - "**.md"
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: rakit-apk
 
 jobs:
   rakit:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Ambil kode
         uses: actions/checkout@v6
+
+      - name: Siapkan kunci tanda tangan
+        env:
+          KUNCI_BASE64: ${{ secrets.KUNCI_BASE64 }}
+          KUNCI_SANDI: ${{ secrets.KUNCI_SANDI }}
+        run: |
+          if [ -z "$KUNCI_BASE64" ] || [ -z "$KUNCI_SANDI" ]; then
+            echo "::error::Secret KUNCI_BASE64 atau KUNCI_SANDI belum diisi (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+          echo "$KUNCI_BASE64" | base64 -d > "$RUNNER_TEMP/rilis.keystore"
 
       - name: Siapkan Java
         uses: actions/setup-java@v5
@@ -27,13 +51,32 @@ jobs:
           cache-disabled: true
 
       - name: Rakit APK
-        run: gradle assembleDebug --stacktrace
+        env:
+          KUNCI_FILE: ${{ runner.temp }}/rilis.keystore
+          KUNCI_SANDI: ${{ secrets.KUNCI_SANDI }}
+        run: gradle assembleRelease --stacktrace
 
       - name: Beri nama APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk tv-saya.apk
+        run: cp app/build/outputs/apk/release/app-release.apk kunir-tv.apk
 
-      - name: Simpan APK
+      - name: Simpan APK untuk dicoba
         uses: actions/upload-artifact@v7
         with:
-          path: tv-saya.apk
+          path: kunir-tv.apk
           archive: false
+
+      - name: Terbitkan di Releases kalau versinya baru
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSI=$(jq -r .versi versi.json)
+          jq -r .catatan versi.json > "$RUNNER_TEMP/catatan.txt"
+          if gh release view "v$VERSI" > /dev/null 2>&1; then
+            echo "Versi $VERSI sudah pernah terbit. Naikkan nomor di versi.json untuk merilis."
+          else
+            gh release create "v$VERSI" kunir-tv.apk versi.json \
+              --target "$GITHUB_SHA" \
+              --title "KunirTV $VERSI" \
+              --notes-file "$RUNNER_TEMP/catatan.txt" \
+              --latest
+          fi
