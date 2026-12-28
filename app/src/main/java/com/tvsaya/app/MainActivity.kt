@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.webkit.WebResourceRequest
@@ -17,6 +18,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.ArrayAdapter
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
@@ -27,6 +29,8 @@ import androidx.media3.common.Player
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import coil.dispose
+import coil.load
 import org.json.JSONArray
 import org.json.JSONException
 import java.io.File
@@ -36,7 +40,18 @@ import java.net.URL
 import kotlin.concurrent.thread
 
 // Satu channel punya nama, lalu salah satu: alamat stream atau siaran YouTube.
-data class Channel(val nama: String, val alamat: String, val youtube: String)
+// Logo dan kategori boleh kosong.
+data class Channel(
+    val nama: String,
+    val alamat: String,
+    val youtube: String,
+    val logo: String,
+    val kategori: String
+)
+
+// Dua tombol kategori yang selalu ada.
+private const val SEMUA = "Semua"
+private const val FAVORIT = "★ Favorit"
 
 class MainActivity : Activity() {
 
@@ -46,8 +61,11 @@ class MainActivity : Activity() {
     private lateinit var daftar: ListView
     private lateinit var cari: EditText
     private lateinit var panel: View
+    private lateinit var barisKategori: LinearLayout
+    private lateinit var kosong: TextView
 
     private var semuaChannel = listOf<Channel>()
+    private var kategoriDipilih = SEMUA
     private var favorit = setOf<String>()      // nama-nama channel favorit
 
     private var pemutar: ExoPlayer? = null
@@ -69,7 +87,9 @@ class MainActivity : Activity() {
         daftar = findViewById(R.id.daftar)
         cari = findViewById(R.id.cari)
         panel = findViewById(R.id.panel)
-        daftar.emptyView = findViewById(R.id.kosong)
+        barisKategori = findViewById(R.id.kategori)
+        kosong = findViewById(R.id.kosong)
+        daftar.emptyView = kosong
 
         favorit = catatan().getStringSet("favorit", null)?.toSet() ?: emptySet()
         siapkanPencarian()
@@ -140,18 +160,51 @@ class MainActivity : Activity() {
 
     private fun tampilkan(channels: List<Channel>) {
         semuaChannel = channels
+        tampilkanKategori()
         perbaruiDaftar()
     }
 
-    // Menyaring sesuai kotak pencarian, lalu menaruh favorit di atas.
+    // Membuat tombol dari semua kategori yang tertulis di channels.json.
+    private fun tampilkanKategori() {
+        val dariDaftar = semuaChannel.map { it.kategori }.filter { it.isNotEmpty() }.distinct()
+        val semuaKategori = listOf(SEMUA, FAVORIT) + dariDaftar
+        if (kategoriDipilih !in semuaKategori) kategoriDipilih = SEMUA
+
+        barisKategori.removeAllViews()
+        for (nama in semuaKategori) {
+            val tombol = layoutInflater.inflate(R.layout.tombol_kategori, barisKategori, false) as TextView
+            val dipilih = nama == kategoriDipilih
+            tombol.text = nama
+            tombol.isSelected = dipilih
+            tombol.setTextColor(getColor(if (dipilih) R.color.latar else R.color.teks))
+            tombol.setOnClickListener {
+                kategoriDipilih = nama
+                tampilkanKategori()
+                perbaruiDaftar()
+            }
+            barisKategori.addView(tombol)
+        }
+    }
+
+    private fun cocokKategori(channel: Channel) = when (kategoriDipilih) {
+        SEMUA -> true
+        FAVORIT -> channel.nama in favorit
+        else -> channel.kategori == kategoriDipilih
+    }
+
+    // Menyaring sesuai kategori dan kotak pencarian, lalu menaruh favorit di atas.
     private fun perbaruiDaftar() {
         val kata = cari.text.toString().trim()
         val terlihat = semuaChannel
-            .filter { it.nama.contains(kata, ignoreCase = true) }
+            .filter { cocokKategori(it) && it.nama.contains(kata, ignoreCase = true) }
             .sortedByDescending { it.nama in favorit }
 
-        val tulisan = terlihat.map { if (it.nama in favorit) "★ ${it.nama}" else it.nama }
-        daftar.adapter = ArrayAdapter(this, R.layout.baris_channel, tulisan)
+        daftar.adapter = BarisChannel(terlihat)
+        kosong.text = if (kategoriDipilih == FAVORIT && kata.isEmpty()) {
+            "Belum ada favorit. Tekan lama sebuah channel untuk menambahkannya."
+        } else {
+            "Channel tidak ditemukan"
+        }
 
         // Ketuk = putar. Tekan lama = tambah atau hapus favorit.
         daftar.setOnItemClickListener { _, _, posisi, _ ->
@@ -161,6 +214,33 @@ class MainActivity : Activity() {
         daftar.setOnItemLongClickListener { _, _, posisi, _ ->
             ubahFavorit(terlihat[posisi].nama)
             true
+        }
+    }
+
+    // Mengisi satu baris daftar: logo (atau huruf awal) dan nama.
+    private inner class BarisChannel(isi: List<Channel>) :
+        ArrayAdapter<Channel>(this@MainActivity, R.layout.baris_channel, R.id.nama, isi) {
+
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val baris = super.getView(position, convertView, parent)
+            val channel = getItem(position) ?: return baris
+            val nama = baris.findViewById<TextView>(R.id.nama)
+            val huruf = baris.findViewById<TextView>(R.id.huruf)
+            val logo = baris.findViewById<ImageView>(R.id.logo)
+
+            nama.text = if (channel.nama in favorit) "★ ${channel.nama}" else channel.nama
+            huruf.text = channel.nama.take(1).uppercase()
+            huruf.visibility = View.VISIBLE
+
+            // Hentikan logo lama, karena baris dipakai ulang saat daftar digulir.
+            logo.dispose()
+            logo.setImageDrawable(null)
+            if (channel.logo.isNotEmpty()) {
+                logo.load(channel.logo) {
+                    listener(onSuccess = { _, _ -> huruf.visibility = View.GONE })
+                }
+            }
+            return baris
         }
     }
 
@@ -195,7 +275,13 @@ class MainActivity : Activity() {
             val youtube = isi.optString("youtube")
             // "alamat" wajib ada, kecuali untuk channel YouTube.
             val alamat = if (youtube.isEmpty()) isi.getString("alamat") else ""
-            Channel(isi.getString("nama"), alamat, youtube)
+            Channel(
+                nama = isi.getString("nama"),
+                alamat = alamat,
+                youtube = youtube,
+                logo = isi.optString("logo"),
+                kategori = isi.optString("kategori").trim()
+            )
         }
     }
 
