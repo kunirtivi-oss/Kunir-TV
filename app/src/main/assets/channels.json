@@ -1,7 +1,7 @@
 [
   {
     "nama": "TV ONE",
-    "alamat": "https://op-flashcon-digdayahd-1.dens.tv/h/h40/index.m3u8"
+    "alamat": "https://op-flashcon-digdayahd-1.dens.tv/h/h40/index.m3u8",
     "kategori": "Indonesia TV"
   },
   {
@@ -14,7 +14,7 @@
   },
   {
     "nama": "Kompas TV",
-    "youtube": "https://www.youtube.com/watch?v=DOOrIxw5xOw"
+    "youtube": "https://www.youtube.com/watch?v=DOOrIxw5xOw",
     "kategori": "Indonesia TV"
   }
 ]
